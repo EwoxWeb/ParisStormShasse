@@ -1077,8 +1077,10 @@ function adminPeople() {
               return h('button', { class: 'pick' + (state.sel.m === x.id ? ' on' : '') + (matches.length ? ' has-match' : ''), onclick: () => pick('m', x.id) },
                 h('span', { class: 'pick-details' },
                   h('span', {}, x.pseudo),
-                  matches.length && h('small', { class: 'match-hint' },
-                    'À vérifier : ', matches.map(match => match.account.pseudo + ' (' + Math.round(match.similarity * 100) + '%)').join(', '))),
+                  matches.length > 0
+                    ? h('small', { class: 'match-hint' },
+                        'À vérifier : ', matches.map(match => match.account.pseudo + ' (' + Math.round(match.similarity * 100) + '%)').join(', '))
+                    : null),
                 h('small', {}, manualCount(x.id) + ' pari(s)'));
             })
           : h('p', { class: 'empty' }, 'Aucun joueur ajouté à la main.'))),
@@ -1090,8 +1092,10 @@ function adminPeople() {
               return h('button', { class: 'pick' + (state.sel.t === x.user_id ? ' on' : '') + (matches.length ? ' has-match' : ''), onclick: () => pick('t', x.user_id) },
                 h('span', { class: 'pick-details' },
                   h('span', { class: 'who' }, safeAvatar(x.avatar) && h('img', { src: safeAvatar(x.avatar), alt: '', referrerpolicy: 'no-referrer' }), x.pseudo),
-                  matches.length && h('small', { class: 'match-hint' },
-                    'À vérifier : ', matches.map(match => match.manual.pseudo + ' (' + Math.round(match.similarity * 100) + '%)').join(', '))),
+                  matches.length > 0
+                    ? h('small', { class: 'match-hint' },
+                        'À vérifier : ', matches.map(match => match.manual.pseudo + ' (' + Math.round(match.similarity * 100) + '%)').join(', '))
+                    : null),
                 h('small', {}, twitchCount(x.user_id) + ' pari(s)'));
             })
           : h('p', { class: 'empty' }, 'Aucun compte connecté pour le moment.')))),
