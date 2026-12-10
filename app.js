@@ -58,6 +58,74 @@ function toast(msg, type = 'ok') {
   $toast.textContent = msg; $toast.className = type; $toast.style.display = 'block';
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { $toast.style.display = 'none'; }, 4500);
 }
+function initSnowfall() {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if (!document.body || !window.requestAnimationFrame) return;
+
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  canvas.className = 'snowfall';
+  canvas.setAttribute('aria-hidden', 'true');
+  document.body.append(canvas);
+
+  let width = 0, height = 0, flakes = [], frame = 0, lastFrame = 0;
+  const darkMode = window.matchMedia('(prefers-color-scheme: dark)');
+
+  function resize() {
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const count = Math.min(48, Math.max(16, Math.round(width / 30)));
+    flakes = Array.from({ length: count }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      size: 8 + Math.random() * 9,
+      speed: 0.45 + Math.random() * 1.1,
+      sway: Math.random() * Math.PI * 2,
+    }));
+  }
+
+  function animate(timestamp) {
+    frame = 0;
+    const step = lastFrame ? Math.min((timestamp - lastFrame) / 16.67, 2) : 1;
+    lastFrame = timestamp;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = darkMode.matches ? 'rgba(255, 255, 255, .72)' : 'rgba(52, 94, 64, .48)';
+    for (const flake of flakes) {
+      flake.y += flake.speed * step;
+      flake.x += Math.sin(timestamp * 0.001 + flake.sway) * 0.35 * step;
+      if (flake.y > height + flake.size) {
+        flake.y = -flake.size;
+        flake.x = Math.random() * width;
+      }
+      context.font = flake.size + 'px "Segoe UI Symbol", sans-serif';
+      context.fillText('❄', flake.x, flake.y);
+    }
+    if (!document.hidden && !reducedMotion.matches) frame = requestAnimationFrame(animate);
+    else lastFrame = 0;
+  }
+
+  function updateAnimation() {
+    if (document.hidden || reducedMotion.matches) {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      lastFrame = 0;
+    } else if (!frame) {
+      frame = requestAnimationFrame(animate);
+    }
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+  document.addEventListener('visibilitychange', updateAnimation);
+  reducedMotion.addEventListener('change', updateAnimation);
+  updateAnimation();
+}
+initSnowfall();
 const fmtDate = d => new Date(d).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 const fmtNum = n => Number(n).toLocaleString('fr-FR');
 const twitchName = u => u?.user_metadata?.preferred_username || u?.user_metadata?.user_name || u?.user_metadata?.name || 'Anonyme';
