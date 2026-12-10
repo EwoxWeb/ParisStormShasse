@@ -293,6 +293,32 @@ async function mergePlayers() {
   await loadPeople(); refresh();
 }
 
+function normalizedPlayerName(name) {
+  return name.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function playerNameSimilarity(left, right) {
+  if (!left || !right) return 0;
+  if (left === right) return 1;
+  if (left.length < 5 || right.length < 5) return 0;
+  if (Math.abs(left.length - right.length) / Math.max(left.length, right.length) > 0.24) return 0;
+  const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i++) {
+    let diagonal = previous[0];
+    previous[0] = i;
+    for (let j = 1; j <= right.length; j++) {
+      const above = previous[j];
+      previous[j] = Math.min(
+        previous[j] + 1,
+        previous[j - 1] + 1,
+        diagonal + (left[i - 1] === right[j - 1] ? 0 : 1)
+      );
+      diagonal = above;
+    }
+  }
+  return 1 - previous[right.length] / Math.max(left.length, right.length);
+}
+
 /* ---------- rendu ---------- */
 function renderAuth() {
   $auth.replaceChildren();
@@ -1020,22 +1046,54 @@ function adminPeople() {
   const mSel = state.manuals.find(x => x.id === state.sel.m), tSel = state.twitchAccts.find(x => x.user_id === state.sel.t);
   const manualCount = id => state.bets.filter(b => b.manual_player_id === id).length;
   const twitchCount = id => state.bets.filter(b => b.user_id === id).length;
+  const manualSuggestions = new Map(), twitchSuggestions = new Map();
+  for (const manual of state.manuals) {
+    const manualName = normalizedPlayerName(manual.pseudo);
+    const matches = state.twitchAccts.map(account => ({
+      account,
+      similarity: playerNameSimilarity(manualName, normalizedPlayerName(account.pseudo)),
+    })).filter(match => match.similarity >= 0.76)
+      .sort((a, b) => b.similarity - a.similarity);
+    if (matches.length) {
+      manualSuggestions.set(manual.id, matches);
+      for (const match of matches) {
+        if (!twitchSuggestions.has(match.account.user_id)) twitchSuggestions.set(match.account.user_id, []);
+        twitchSuggestions.get(match.account.user_id).push({
+          manual,
+          similarity: match.similarity,
+        });
+      }
+    }
+  }
   return h('section', { class: 'card admin' },
     h('h2', {}, 'Fusionner un joueur manuel avec un compte Twitch'),
-    h('p', { class: 'hint' }, 'Choisis un joueur ajouté à la main (à gauche) et le compte Twitch qui lui correspond (à droite), puis fusionne : ses paris sont transférés sur le compte.'),
+    h('p', { class: 'hint' }, 'Les correspondances possibles sont signalées visuellement à partir des pseudos. Elles ne déclenchent aucune action : vérifie les comptes, sélectionne-les, puis lance la fusion manuellement.'),
     h('div', { class: 'merge' },
       h('div', {},
         h('h3', {}, 'Ajoutés à la main (' + state.manuals.length + ')'),
         h('div', { class: 'scroll' }, state.manuals.length
-          ? state.manuals.map(x => h('button', { class: 'pick' + (state.sel.m === x.id ? ' on' : ''), onclick: () => pick('m', x.id) },
-              h('span', {}, x.pseudo), h('small', {}, manualCount(x.id) + ' pari(s)')))
+          ? state.manuals.map(x => {
+              const matches = manualSuggestions.get(x.id) || [];
+              return h('button', { class: 'pick' + (state.sel.m === x.id ? ' on' : '') + (matches.length ? ' has-match' : ''), onclick: () => pick('m', x.id) },
+                h('span', { class: 'pick-details' },
+                  h('span', {}, x.pseudo),
+                  matches.length && h('small', { class: 'match-hint' },
+                    'À vérifier : ', matches.map(match => match.account.pseudo + ' (' + Math.round(match.similarity * 100) + '%)').join(', '))),
+                h('small', {}, manualCount(x.id) + ' pari(s)'));
+            })
           : h('p', { class: 'empty' }, 'Aucun joueur ajouté à la main.'))),
       h('div', {},
         h('h3', {}, 'Comptes Twitch connectés (' + state.twitchAccts.length + ')'),
         h('div', { class: 'scroll' }, state.twitchAccts.length
-          ? state.twitchAccts.map(x => h('button', { class: 'pick' + (state.sel.t === x.user_id ? ' on' : ''), onclick: () => pick('t', x.user_id) },
-              h('span', { class: 'who' }, safeAvatar(x.avatar) && h('img', { src: safeAvatar(x.avatar), alt: '', referrerpolicy: 'no-referrer' }), x.pseudo),
-              h('small', {}, twitchCount(x.user_id) + ' pari(s)')))
+          ? state.twitchAccts.map(x => {
+              const matches = twitchSuggestions.get(x.user_id) || [];
+              return h('button', { class: 'pick' + (state.sel.t === x.user_id ? ' on' : '') + (matches.length ? ' has-match' : ''), onclick: () => pick('t', x.user_id) },
+                h('span', { class: 'pick-details' },
+                  h('span', { class: 'who' }, safeAvatar(x.avatar) && h('img', { src: safeAvatar(x.avatar), alt: '', referrerpolicy: 'no-referrer' }), x.pseudo),
+                  matches.length && h('small', { class: 'match-hint' },
+                    'À vérifier : ', matches.map(match => match.manual.pseudo + ' (' + Math.round(match.similarity * 100) + '%)').join(', '))),
+                h('small', {}, twitchCount(x.user_id) + ' pari(s)'));
+            })
           : h('p', { class: 'empty' }, 'Aucun compte connecté pour le moment.')))),
     h('div', { class: 'actions' },
       h('button', { class: 'gold', disabled: !(mSel && tSel), onclick: mergePlayers },

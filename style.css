@@ -215,6 +215,11 @@
   .merge { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
   .merge .scroll { max-height: 320px; overflow-y: auto; padding: 2px 4px 2px 2px; }
   .pick { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; text-align: left; margin-bottom: 8px; background: var(--card); }
+  .pick.has-match { border-left: 6px solid var(--gold); }
+  .pick-details { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .pick-details > span { overflow-wrap: anywhere; }
+  .pick small.match-hint { color: var(--muted); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+  .pick.on small.match-hint { color: #fff; }
   .pick .who img { width: 22px; height: 22px; }
   .pick small { color: var(--muted); font-weight: 400; }
   .pick.on { background: var(--twitch); color: #fff; }
