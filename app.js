@@ -261,6 +261,22 @@ async function setStatus(status) {
   if (error) return toast(error.message, 'err');
   toast(status === 'open' ? 'Paris rouverts.' : 'Paris fermés.'); refresh();
 }
+async function updateHuntMethod(ev, cur) {
+  ev.preventDefault();
+  const method = ev.target.elements.method.value;
+  if (!huntMethod(method)) return toast('Choisis une méthode de shasse valide.', 'err');
+  if (cur.result != null) return toast('La méthode ne peut plus être modifiée après validation du résultat.', 'err');
+  if (method === cur.method) return toast('La méthode n’a pas changé.');
+  if (betsOfHunt(cur.id).length && !confirm('Changer la méthode modifiera le barème d’un éventuel pari parfait. Continuer ?')) return;
+  const { error } = await sb.from('hunts')
+    .update({ method })
+    .eq('id', cur.id)
+    .is('result', null)
+    .select('id')
+    .single();
+  if (error) return toast('Modification de la méthode impossible : ' + error.message, 'err');
+  toast('Méthode de shasse mise à jour.'); refresh();
+}
 async function finishHunt(ev) {
   ev.preventDefault();
   const n = parseInt(ev.target.elements.result.value, 10);
@@ -814,17 +830,43 @@ async function savePointsAdjustment(ev) {
   if (!Number.isInteger(targetPoints) || targetPoints < 0 || targetPoints > 100000) {
     return toast('Le total doit être un nombre entier entre 0 et 100 000.', 'err');
   }
-  if (reason.length < 2 || reason.length > 500) return toast('Indique un motif de 2 à 500 caractères.', 'err');
+  if (reason && (reason.length < 2 || reason.length > 500)) return toast('Le motif doit contenir 2 à 500 caractères.', 'err');
   const delta = targetPoints - player.points;
   if (!delta) return toast('Ce joueur a déjà ce nombre de points.', 'err');
   const { error } = await sb.rpc('admin_adjust_player_points', {
     p_twitch_name: player.name,
     p_delta: delta,
-    p_reason: reason,
+    p_reason: reason || null,
   });
   if (error) return toast('Modification des points impossible : ' + error.message, 'err');
   await refresh();
   toast('Total de ' + player.name + ' ajusté à ' + targetPoints + ' points.');
+}
+
+async function addPlayerPoints(ev) {
+  ev.preventDefault();
+  const form = ev.target.elements;
+  const name = form.name.value.trim();
+  const points = Number(form.points.value);
+  const reason = form.reason.value.trim();
+  if (!/^[A-Za-z0-9_]{2,25}$/.test(name)) {
+    return toast('Le pseudo Twitch doit contenir 2 à 25 lettres, chiffres ou _ .', 'err');
+  }
+  if (seasonRanking().some(player => player.name.trim().toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'))) {
+    return toast('Ce joueur est déjà dans le classement. Utilise le formulaire de modification du total.', 'err');
+  }
+  if (!Number.isInteger(points) || points < 1 || points > 100000) {
+    return toast('Ajoute un nombre entier de points entre 1 et 100 000.', 'err');
+  }
+  if (reason && (reason.length < 2 || reason.length > 500)) return toast('Le motif doit contenir 2 à 500 caractères.', 'err');
+  const { error } = await sb.rpc('admin_adjust_player_points', {
+    p_twitch_name: name,
+    p_delta: points,
+    p_reason: reason || null,
+  });
+  if (error) return toast('Ajout des points impossible : ' + error.message, 'err');
+  await refresh();
+  toast(points + ' points ajoutés à ' + name + '.');
 }
 
 function adminPoints() {
@@ -834,7 +876,7 @@ function adminPoints() {
     const details = event.event_type === 'hunt'
       ? 'Paris : ' + (event.guesses || []).join(' et ') + ' — résultat validé par le streamer : ' + event.winning_result
       : event.event_type === 'adjustment'
-        ? 'Ajustement admin — ' + event.reason
+        ? event.reason ? 'Ajustement admin — ' + event.reason : 'Ajustement admin (sans motif)'
         : event.event_type === 'reversal'
           ? 'Points retirés — ' + event.reason
           : 'Historique antérieur incomplet : détail du pari ou résultat non conservé.';
@@ -862,8 +904,19 @@ function adminPoints() {
         h('label', {}, 'Nouveau total',
           h('input', { name: 'points', type: 'number', min: 0, max: 100000, step: 1, required: true })),
         h('label', {}, 'Motif de la modification',
-          h('input', { name: 'reason', type: 'text', maxlength: 500, required: true })),
+          h('input', { name: 'reason', type: 'text', maxlength: 500, placeholder: 'Facultatif' })),
         h('button', { class: 'gold', type: 'submit' }, 'Enregistrer le total'))),
+    h('section', { class: 'card admin' },
+      h('h2', {}, 'Ajouter un nouveau joueur au classement'),
+      h('p', { class: 'hint' }, 'Le pseudo et les points ajoutés apparaîtront dans le classement et l’historique.'),
+      h('form', { class: 'point-adjust-form', onsubmit: addPlayerPoints },
+        h('label', {}, 'Pseudo Twitch',
+          h('input', { name: 'name', type: 'text', minlength: 2, maxlength: 25, pattern: '[A-Za-z0-9_]{2,25}', autocomplete: 'off', required: true })),
+        h('label', {}, 'Points à ajouter',
+          h('input', { name: 'points', type: 'number', min: 1, max: 100000, step: 1, required: true })),
+        h('label', {}, 'Motif de l’ajout',
+          h('input', { name: 'reason', type: 'text', maxlength: 500, placeholder: 'Facultatif' })),
+        h('button', { class: 'gold', type: 'submit' }, 'Ajouter les points'))),
     h('section', { class: 'card admin' },
       h('h2', {}, 'Historique des points'),
       h('div', { class: 'point-history' }, history.length
@@ -1130,6 +1183,14 @@ function adminDetail(cur) {
         info('Paris', bets.length + ' (' + players.length + ' joueurs)'))),
     h('section', { class: 'card admin' },
       h('h2', {}, 'Actions'),
+      !done && h('form', { onsubmit: ev => updateHuntMethod(ev, cur) },
+        h('label', {}, 'Méthode de shasse',
+          h('select', { name: 'method', required: true },
+            h('option', { value: '', disabled: true, selected: !huntMethod(cur.method) }, 'Choisir une méthode'),
+            HUNT_METHODS.map(method => h('option', { value: method.key, selected: method.key === cur.method },
+              method.label + ' — nombre pile : ' + method.exactPoints + ' pts')))),
+        h('button', { class: 'gold', type: 'submit' }, 'Enregistrer la méthode'),
+        h('div', { class: 'hint' }, 'Modifiable tant que le résultat n’est pas validé. Pour une shasse terminée, annule d’abord son résultat.')),
       cur.status !== 'finished' && h('div', { class: 'actions' },
         cur.status === 'open'
           ? h('button', { onclick: () => setStatus('closed') }, 'Fermer les paris')

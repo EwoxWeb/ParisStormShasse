@@ -306,7 +306,9 @@ begin
   if not (select public.is_admin()) then raise exception 'ADMIN_REQUIS'; end if;
   if v_name is null or char_length(v_name) > 25 then raise exception 'PSEUDO_INVALIDE'; end if;
   if p_delta is null or p_delta = 0 then raise exception 'AJUSTEMENT_INVALIDE'; end if;
-  if v_reason is null or char_length(v_reason) > 500 then raise exception 'MOTIF_INVALIDE'; end if;
+  if v_reason is not null and (char_length(v_reason) < 2 or char_length(v_reason) > 500) then
+    raise exception 'MOTIF_INVALIDE';
+  end if;
 
   select h.user_id, h.twitch_avatar into v_user_id, v_avatar
   from public.point_history h
