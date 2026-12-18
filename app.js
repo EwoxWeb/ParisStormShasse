@@ -9,7 +9,6 @@ const configured = !!SUPABASE_URL && !!SUPABASE_ANON_KEY
 const $app = document.getElementById('app');
 const $auth = document.getElementById('auth');
 const $nav = document.getElementById('site-nav');
-const $adminNav = document.getElementById('admin-nav');
 const $toast = document.getElementById('toast');
 
 /* Les deux consoles de la double shasse */
@@ -1332,30 +1331,35 @@ function adminContent() {
 }
 
 function adminNavigation() {
-  const navigate = async key => {
+  const navigate = async (key, contentPage) => {
     state.adminPage = key;
+    if (contentPage) state.contentPage = contentPage;
     state.adminHuntId = null;
     state.page = 'bets';
     if (key === 'people' || key === 'points') await loadPeople();
     render();
   };
-  const mainItems = [['hunts', 'Shasses'], ['people', 'Joueurs'], ['points', 'Points']].map(([key, label]) =>
-    h('button', { class: 'admin-nav-button', 'aria-current': state.adminPage === key ? 'page' : null,
-      onclick: () => navigate(key) }, label));
-  return [
-    ...mainItems,
-    h('div', { class: 'admin-dropdown' },
-      h('button', { class: 'admin-nav-button', 'aria-current': state.adminPage === 'content' ? 'page' : null,
-        'aria-haspopup': 'menu', onclick: () => navigate('content') }, 'Contenu'),
-      h('div', { class: 'admin-dropdown-menu', role: 'menu' },
-        [['rules', 'Règles'], ['rankingContent', 'Texte du classement'], ['leaderboard', 'Scores de départ']].map(([key, label]) =>
-          h('button', { class: 'admin-dropdown-item', role: 'menuitem',
-            'aria-current': state.adminPage === 'content' && state.contentPage === key ? 'page' : null,
-            onclick: () => {
-              state.contentPage = key;
-              navigate('content');
-            } }, label))))
-  ];
+  const group = (title, items) => h('section', { class: 'bo-nav-group' },
+    h('h2', { class: 'bo-nav-label' }, title),
+    items.map(([key, label, contentPage]) => {
+      const active = contentPage
+        ? state.adminPage === 'content' && state.contentPage === contentPage
+        : state.adminPage === key;
+      return h('button', { class: 'bo-nav-item', 'aria-current': active ? 'page' : null,
+        onclick: () => navigate(key, contentPage) }, label);
+    }));
+  return h('aside', { class: 'bo-sidebar' },
+    h('div', { class: 'bo-sidebar-brand' },
+      h('span', { class: 'bo-mark', 'aria-hidden': 'true' }, 'PS'),
+      h('span', {}, h('strong', {}, 'Administration'), h('small', {}, 'Paris Shasse'))),
+    h('nav', { class: 'bo-sidebar-nav', 'aria-label': 'Navigation administration' },
+      group('Gestion', [['hunts', 'Shasses'], ['people', 'Joueurs'], ['points', 'Points']]),
+      group('Contenu du site', [
+        ['content', 'Règles', 'rules'],
+        ['content', 'Texte du classement', 'rankingContent'],
+        ['content', 'Scores de départ', 'leaderboard'],
+      ])),
+    h('div', { class: 'bo-sidebar-footer' }, 'Espace réservé aux admins'));
 }
 
 function adminView() {
@@ -1365,11 +1369,40 @@ function adminView() {
       state.adminPage === 'points' ? adminPoints() : cur ? adminDetail(cur) : adminList();
 }
 
+function adminShell() {
+  const cur = state.adminHuntId ? state.hunts.find(x => x.id === state.adminHuntId) : null;
+  const contentTitles = {
+    rules: 'Règles',
+    rankingContent: 'Texte du classement',
+    leaderboard: 'Scores de départ',
+  };
+  const title = state.adminPage === 'hunts' && cur ? 'Détail de la shasse' :
+    state.adminPage === 'content' ? contentTitles[state.contentPage] :
+      ({ hunts: 'Shasses', people: 'Joueurs', points: 'Points' }[state.adminPage] || 'Administration');
+  const subtitle = state.adminPage === 'hunts'
+    ? cur ? 'Consulter les paris et gérer cette shasse.' : 'Créer, suivre et gérer les shasses.'
+    : state.adminPage === 'people' ? 'Consulter les joueurs et gérer leurs comptes.'
+      : state.adminPage === 'points' ? 'Ajuster les scores et consulter leur historique.'
+        : state.contentPage === 'rules' ? 'Modifier le contenu de la page Règles.'
+          : state.contentPage === 'rankingContent' ? 'Modifier les textes affichés sur la page Classement.'
+            : 'Gérer les joueurs et leurs scores de départ.';
+  return h('div', { class: 'bo-layout' },
+    adminNavigation(),
+    h('section', { class: 'bo-main' },
+      h('header', { class: 'bo-page-header' },
+        h('div', {},
+          h('p', { class: 'bo-eyebrow' }, 'Administration'),
+          h('h1', {}, title),
+          h('p', { class: 'bo-page-subtitle' }, subtitle)),
+        h('span', { class: 'bo-page-badge' }, 'BO')),
+      h('div', { class: 'bo-page-content' }, adminView())));
+}
+
 function render() {
   renderAuth();
   const adminMode = state.view === 'admin' && state.isAdmin;
-  $adminNav.hidden = !adminMode;
-  $adminNav.replaceChildren(...(adminMode ? adminNavigation() : []));
+  document.body.classList.toggle('admin-mode', adminMode);
+  $nav.hidden = adminMode;
   for (const link of $nav.querySelectorAll('a')) {
     const page = pageFromHashForNav(link.hash);
     if (page === state.page) link.setAttribute('aria-current', 'page');
@@ -1377,7 +1410,7 @@ function render() {
   }
   if (state.page === 'rules') { $app.replaceChildren(rulesPage()); return; }
   if (state.page === 'leaderboard') { $app.replaceChildren(leaderboardPage()); return; }
-  if (state.view === 'admin' && state.isAdmin) { $app.replaceChildren(adminView()); return; }
+  if (adminMode) { $app.replaceChildren(adminShell()); return; }
   if (!configured) {
     $app.replaceChildren(h('div', { class: 'card' },
       h('h2', {}, 'Configuration manquante'),
