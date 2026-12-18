@@ -107,7 +107,7 @@ Le lien est à mettre dans la réponse des commandes de ton bot Twitch. Après l
 1. Créer une chasse (titre, méthode, console et fermeture automatique optionnelle).
 2. Fermer les paris quand tu veux, ou laisser la date de fermeture le faire.
 3. Quand le shiny tombe, saisir le nombre final de rencontres. Le classement s'affiche pour tout le monde.
-4. Dans **Admin > Points**, ajuster le total d’un joueur déjà classé ou ajouter des points à un nouveau pseudo Twitch ; les ajouts apparaissent dans le classement et l’historique.
+4. Dans **Admin > Points > Modifier le total de points**, choisir un joueur existant ou saisir un nouveau pseudo Twitch absent du classement (il commence à 0 point), puis indiquer son nouveau total. L’ajustement apparaît dans l’historique.
 5. Dans **Admin > Contenu**, modifier, ajouter ou supprimer les sections, paragraphes, listes et textes des pages **Règles** et **Classement**. Les pseudos et scores de départ se gèrent séparément ; les points gagnés sur les shasses restent calculés automatiquement.
 
 **Viewers**

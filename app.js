@@ -823,50 +823,30 @@ async function saveBaseline(ev) {
 async function savePointsAdjustment(ev) {
   ev.preventDefault();
   const form = ev.target.elements;
-  const player = seasonRanking().find(p => p.name === form.player.value);
+  const name = form.player.value.trim();
+  const players = seasonRanking();
+  const player = players.find(p => p.name.trim().toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'));
   const targetPoints = Number(form.points.value);
   const reason = form.reason.value.trim();
-  if (!player) return toast('Choisis un joueur du classement.', 'err');
+  if (!/^[A-Za-z0-9_]{2,25}$/.test(name)) {
+    return toast('Le pseudo Twitch doit contenir 2 à 25 lettres, chiffres ou _ .', 'err');
+  }
   if (!Number.isInteger(targetPoints) || targetPoints < 0 || targetPoints > 100000) {
     return toast('Le total doit être un nombre entier entre 0 et 100 000.', 'err');
   }
   if (reason && (reason.length < 2 || reason.length > 500)) return toast('Le motif doit contenir 2 à 500 caractères.', 'err');
-  const delta = targetPoints - player.points;
-  if (!delta) return toast('Ce joueur a déjà ce nombre de points.', 'err');
+  const currentPoints = player ? player.points : 0;
+  const delta = targetPoints - currentPoints;
+  if (!delta) return toast(player ? 'Ce joueur a déjà ce nombre de points.' : 'Un nouveau joueur doit recevoir au moins 1 point.', 'err');
+  const playerName = player ? player.name : name;
   const { error } = await sb.rpc('admin_adjust_player_points', {
-    p_twitch_name: player.name,
+    p_twitch_name: playerName,
     p_delta: delta,
     p_reason: reason || null,
   });
   if (error) return toast('Modification des points impossible : ' + error.message, 'err');
   await refresh();
-  toast('Total de ' + player.name + ' ajusté à ' + targetPoints + ' points.');
-}
-
-async function addPlayerPoints(ev) {
-  ev.preventDefault();
-  const form = ev.target.elements;
-  const name = form.name.value.trim();
-  const points = Number(form.points.value);
-  const reason = form.reason.value.trim();
-  if (!/^[A-Za-z0-9_]{2,25}$/.test(name)) {
-    return toast('Le pseudo Twitch doit contenir 2 à 25 lettres, chiffres ou _ .', 'err');
-  }
-  if (seasonRanking().some(player => player.name.trim().toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'))) {
-    return toast('Ce joueur est déjà dans le classement. Utilise le formulaire de modification du total.', 'err');
-  }
-  if (!Number.isInteger(points) || points < 1 || points > 100000) {
-    return toast('Ajoute un nombre entier de points entre 1 et 100 000.', 'err');
-  }
-  if (reason && (reason.length < 2 || reason.length > 500)) return toast('Le motif doit contenir 2 à 500 caractères.', 'err');
-  const { error } = await sb.rpc('admin_adjust_player_points', {
-    p_twitch_name: name,
-    p_delta: points,
-    p_reason: reason || null,
-  });
-  if (error) return toast('Ajout des points impossible : ' + error.message, 'err');
-  await refresh();
-  toast(points + ' points ajoutés à ' + name + '.');
+  toast((player ? 'Total de ' : 'Joueur ') + playerName + (player ? ' ajusté à ' + targetPoints + ' points.' : ' ajouté au classement avec ' + targetPoints + ' points.'));
 }
 
 function adminPoints() {
@@ -895,28 +875,17 @@ function adminPoints() {
   return h('div', {},
     h('section', { class: 'card admin' },
       h('h2', {}, 'Modifier le total de points'),
-      h('p', { class: 'hint' }, 'L’ajustement est enregistré dans l’historique et ne modifie pas les points déjà gagnés.'),
+      h('p', { class: 'hint' }, 'Choisis un joueur existant ou saisis un nouveau pseudo Twitch : un nouveau joueur commence à 0 point. L’ajustement est enregistré dans l’historique.'),
       h('form', { class: 'point-adjust-form', onsubmit: savePointsAdjustment },
-        h('label', {}, 'Joueur',
-          h('select', { name: 'player', required: true },
-            h('option', { value: '', disabled: true, selected: true }, 'Choisir un joueur'),
-            players.map(player => h('option', { value: player.name }, player.name + ' — ' + player.points + ' pts')))),
+        h('label', {}, 'Joueur ou nouveau pseudo Twitch',
+          h('input', { name: 'player', type: 'text', list: 'point-players', minlength: 2, maxlength: 25, pattern: '[A-Za-z0-9_]{2,25}', placeholder: 'pseudo_twitch', autocomplete: 'off', required: true }),
+          h('datalist', { id: 'point-players' },
+            players.map(player => h('option', { value: player.name, label: player.points + ' pts' })))),
         h('label', {}, 'Nouveau total',
           h('input', { name: 'points', type: 'number', min: 0, max: 100000, step: 1, required: true })),
         h('label', {}, 'Motif de la modification',
           h('input', { name: 'reason', type: 'text', maxlength: 500, placeholder: 'Facultatif' })),
         h('button', { class: 'gold', type: 'submit' }, 'Enregistrer le total'))),
-    h('section', { class: 'card admin' },
-      h('h2', {}, 'Ajouter un nouveau joueur au classement'),
-      h('p', { class: 'hint' }, 'Le pseudo et les points ajoutés apparaîtront dans le classement et l’historique.'),
-      h('form', { class: 'point-adjust-form', onsubmit: addPlayerPoints },
-        h('label', {}, 'Pseudo Twitch',
-          h('input', { name: 'name', type: 'text', minlength: 2, maxlength: 25, pattern: '[A-Za-z0-9_]{2,25}', autocomplete: 'off', required: true })),
-        h('label', {}, 'Points à ajouter',
-          h('input', { name: 'points', type: 'number', min: 1, max: 100000, step: 1, required: true })),
-        h('label', {}, 'Motif de l’ajout',
-          h('input', { name: 'reason', type: 'text', maxlength: 500, placeholder: 'Facultatif' })),
-        h('button', { class: 'gold', type: 'submit' }, 'Ajouter les points'))),
     h('section', { class: 'card admin' },
       h('h2', {}, 'Historique des points'),
       h('div', { class: 'point-history' }, history.length
