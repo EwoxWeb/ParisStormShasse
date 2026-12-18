@@ -851,6 +851,9 @@ async function savePointsAdjustment(ev) {
 
 function adminPoints() {
   const players = seasonRanking();
+  const knownNames = new Set(players.map(player => player.name.trim().toLocaleLowerCase('fr')));
+  const unscoredTwitchAccts = state.twitchAccts.filter(account => account.pseudo
+    && !knownNames.has(account.pseudo.trim().toLocaleLowerCase('fr')));
   const history = state.pointHistory.map(event => {
     const deleted = event.hunt_id && !state.hunts.some(hunt => hunt.id === event.hunt_id);
     const details = event.event_type === 'hunt'
@@ -875,12 +878,13 @@ function adminPoints() {
   return h('div', {},
     h('section', { class: 'card admin' },
       h('h2', {}, 'Modifier le total de points'),
-      h('p', { class: 'hint' }, 'Choisis un joueur existant ou saisis un nouveau pseudo Twitch : un nouveau joueur commence à 0 point. L’ajustement est enregistré dans l’historique.'),
+      h('p', { class: 'hint' }, 'Choisis un joueur existant ou un compte Twitch connecté dans les suggestions, ou saisis un nouveau pseudo. Un nouveau joueur commence à 0 point ; l’ajustement est enregistré dans l’historique.'),
       h('form', { class: 'point-adjust-form', onsubmit: savePointsAdjustment },
         h('label', {}, 'Joueur ou nouveau pseudo Twitch',
           h('input', { name: 'player', type: 'text', list: 'point-players', minlength: 2, maxlength: 25, pattern: '[A-Za-z0-9_]{2,25}', placeholder: 'pseudo_twitch', autocomplete: 'off', required: true }),
           h('datalist', { id: 'point-players' },
-            players.map(player => h('option', { value: player.name, label: player.points + ' pts' })))),
+            players.map(player => h('option', { value: player.name, label: player.points + ' pts' })),
+            unscoredTwitchAccts.map(account => h('option', { value: account.pseudo, label: 'Compte Twitch connecté' })))),
         h('label', {}, 'Nouveau total',
           h('input', { name: 'points', type: 'number', min: 0, max: 100000, step: 1, required: true })),
         h('label', {}, 'Motif de la modification',
@@ -1332,7 +1336,7 @@ function adminNavigation() {
     state.adminPage = key;
     state.adminHuntId = null;
     state.page = 'bets';
-    if (key === 'people') await loadPeople();
+    if (key === 'people' || key === 'points') await loadPeople();
     render();
   };
   const mainItems = [['hunts', 'Shasses'], ['people', 'Joueurs'], ['points', 'Points']].map(([key, label]) =>

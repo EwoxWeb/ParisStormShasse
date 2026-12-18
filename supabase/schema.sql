@@ -301,6 +301,7 @@ declare
   v_name text := nullif(btrim(p_twitch_name), '');
   v_reason text := nullif(btrim(p_reason), '');
   v_user_id uuid;
+  v_account_name text;
   v_avatar text;
 begin
   if not (select public.is_admin()) then raise exception 'ADMIN_REQUIS'; end if;
@@ -319,6 +320,26 @@ begin
     from public.bets b
     where lower(b.twitch_name) = lower(v_name) and b.user_id is not null
     order by b.created_at desc limit 1;
+  end if;
+  if v_user_id is null then
+    select i.user_id,
+           coalesce(i.identity_data->>'preferred_username', i.identity_data->>'user_name',
+                    i.identity_data->>'name', i.identity_data->>'nickname',
+                    i.identity_data->>'slug', i.identity_data->>'full_name'),
+           case
+             when coalesce(i.identity_data->>'avatar_url', i.identity_data->>'picture')
+                  ~ '^https://static-cdn\.jtvnw\.net/'
+             then coalesce(i.identity_data->>'avatar_url', i.identity_data->>'picture')
+           end
+    into v_user_id, v_account_name, v_avatar
+    from auth.identities i
+    where i.provider = 'twitch'
+      and lower(coalesce(i.identity_data->>'preferred_username', i.identity_data->>'user_name',
+                         i.identity_data->>'name', i.identity_data->>'nickname',
+                         i.identity_data->>'slug', i.identity_data->>'full_name')) = lower(v_name)
+    order by i.created_at desc
+    limit 1;
+    if v_user_id is not null then v_name := v_account_name; end if;
   end if;
 
   insert into public.point_history
