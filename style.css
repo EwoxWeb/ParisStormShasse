@@ -124,6 +124,7 @@
   .admin form, .admin .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 14px; }
   .admin label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600; color: var(--muted); }
   .admin input { background: var(--card); border: 2px solid var(--edge); border-radius: 8px; padding: 9px 12px; color: var(--text); }
+  .admin form select { background: var(--card); border: 2px solid var(--edge); border-radius: 8px; padding: 9px 12px; color: var(--text); }
   .admin textarea { width: 100%; min-height: 64px; resize: vertical; background: var(--card); border: 2px solid var(--edge); border-radius: 8px; padding: 9px 12px; color: var(--text); }
   .admin .content-form { flex-direction: column; align-items: stretch; }
   .content-sections-edit { display: flex; flex-direction: column; gap: 14px; width: 100%; }

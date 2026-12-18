@@ -17,6 +17,16 @@ const PLATFORMS = [
   { key: 'switch', label: 'Switch', col: 'result_switch', color: '#e4002b' },
   { key: '3ds',    label: '3DS',    col: 'result_3ds',    color: '#1a8fd6' },
 ];
+const HUNT_METHODS = [
+  { key: 'hordes', label: 'Hordes', exactPoints: 7 },
+  { key: 'sos', label: 'SOS', exactPoints: 6 },
+  { key: 'fishing_chain', label: 'Chaîne de pêche', exactPoints: 5 },
+  { key: 'reset_random', label: 'Reset ou Random Encounter', exactPoints: 10 },
+  { key: 'masuda', label: 'Masuda', exactPoints: 7 },
+  { key: 'expeditions', label: 'Expéditions', exactPoints: 5 },
+  { key: 'friend_safari', label: 'Safari des amis', exactPoints: 7 },
+  { key: 'navidex', label: 'Navidex', exactPoints: 8 },
+];
 
 let sb = null;
 const state = { user: null, isAdmin: false, hunts: [], huntId: null, bets: [], pointHistory: [], pointHistoryLoaded: false, tab: 'switch', page: 'bets', view: 'public', adminHuntId: null, counts: {}, manuals: [], twitchAccts: [], sel: { m: null, t: null }, adminPage: 'hunts', contentPage: 'rules', siteContent: null, siteContentErrorShown: false, baselineDraft: null, rulesDraft: null, leaderboardContentDraft: null };
@@ -234,7 +244,7 @@ async function placeBet(ev, huntId, remainingBets) {
 async function createHunt(ev) {
   ev.preventDefault();
   const form = ev.target, f = form.elements;
-  const row = { title: f.title.value.trim(), platform: f.platform.value };
+  const row = { title: f.title.value.trim(), platform: f.platform.value, method: f.method.value };
   if (f.closes.value) row.closes_at = new Date(f.closes.value).toISOString();
   if (!row.title) return toast('Indique le Pokémon de la shasse.', 'err');
   const file = f.image.files[0], bad = checkImage(file);
@@ -478,7 +488,13 @@ const DEFAULT_LEADERBOARD_CONTENT = {
     {
       title: 'Attribution des points',
       paragraphs: [],
-      items: ['Nombre pile = 5 points', '1er = 3 points', '2ème = 2 points', '3ème = 1 point'],
+      items: [
+        'Nombre pile = points selon la méthode de shasse.',
+        '1er groupe après les paris parfaits = 3 points',
+        '2ème groupe après les paris parfaits = 2 points',
+        '3ème groupe après les paris parfaits = 1 point',
+        'À écart égal, les joueurs partagent le même rang et les mêmes points ; les rangs suivants tiennent compte des places occupées.',
+      ],
       listStyle: 'unordered',
     },
     {
@@ -580,12 +596,33 @@ function groupPlayers(bets, result) {
       p.diff = Math.abs(p.best.guess - result);
     }
   }
-  return result != null
-    ? list.sort((a, b) => a.diff - b.diff || new Date(a.best.created_at) - new Date(b.best.created_at))
-    : list.sort((a, b) => b.first - a.first);
+  if (result != null) {
+    list.sort((a, b) => a.diff - b.diff || new Date(a.best.created_at) - new Date(b.best.created_at));
+  } else {
+    list.sort((a, b) => b.first - a.first);
+  }
+  if (result != null) {
+    let pointsRank = 0;
+    for (let i = 0; i < list.length; i++) {
+      const player = list[i];
+      if (player.diff === 0) {
+        player.displayRank = 1;
+        player.pointsRank = 0;
+        continue;
+      }
+      if (i === 0 || list[i - 1].diff !== player.diff) pointsRank++;
+      player.displayRank = i > 0 && list[i - 1].diff === player.diff
+        ? list[i - 1].displayRank
+        : i + 1;
+      player.pointsRank = pointsRank;
+    }
+  }
+  return list;
 }
-/* barème : nombre pile = 5 pts, 1er = 3, 2e = 2, 3e = 1 */
-const pointsFor = (p, rank) => p.diff === 0 ? 5 : ({ 1: 3, 2: 2, 3: 1 }[rank] || 0);
+const huntMethod = method => HUNT_METHODS.find(item => item.key === method) || null;
+const pointsFor = (p, method) => p.diff === 0
+  ? (huntMethod(method)?.exactPoints || 5)
+  : ({ 1: 3, 2: 2, 3: 1 }[p.pointsRank] || 0);
 
 function seasonRanking() {
   const accounts = new Map();
@@ -810,6 +847,7 @@ function adminPoints() {
           ? h('strong', {}, (event.hunt_title || 'Shasse') + (deleted ? ' (supprimée)' : ''))
           : null,
         h('span', {}, details),
+        huntMethod(event.hunt_method) && h('small', {}, 'Méthode : ' + huntMethod(event.hunt_method).label),
         event.platform && h('small', {}, event.platform === 'switch' ? 'Switch' : 'DS/3DS')));
   });
   return h('div', {},
@@ -948,15 +986,16 @@ function leaderboardPage() {
       content.scoreHint && h('p', { class: 'hint' }, content.scoreHint)));
 }
 
-function playerRow(p, rank, result, maxDiff) {
+function playerRow(p, rank, result, maxDiff, method) {
   const done = result != null;
   const pct = done ? Math.max(4, 100 - (maxDiff ? (p.diff / maxDiff) * 96 : 0)) : 0;
-  const pts = done ? pointsFor(p, rank) : 0;
-  const rankCls = 'rank' + (done && rank <= 3 ? ' r' + rank : '');
+  const displayRank = done ? p.displayRank : rank;
+  const pts = done ? pointsFor(p, method) : 0;
+  const rankCls = 'rank' + (done && displayRank <= 3 ? ' r' + displayRank : '');
   return h('div', { class: 'row' + (p.user_id && p.user_id === state.user?.id ? ' me-row' : '') },
     done && h('div', { class: 'bar', style: 'width:' + pct + '%' }),
     h('div', { class: 'rankcell' },
-      h('div', { class: rankCls }, done ? rank : '•'),
+      h('div', { class: rankCls }, done ? displayRank : '•'),
       pts > 0 && h('div', { class: 'pts' }, '+' + pts + ' pts')),
     h('div', { class: 'who' },
       safeAvatar(p.avatar) && h('img', { src: safeAvatar(p.avatar), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }),
@@ -970,6 +1009,7 @@ function playerRow(p, rank, result, maxDiff) {
 
 function huntSection(cur) {
   const p = platOf(cur);
+  const method = huntMethod(cur.method);
   const done = cur.result != null;
   const open = isOpen(cur);
   const bets = betsOfHunt(cur.id);
@@ -1014,7 +1054,10 @@ function huntSection(cur) {
 
   const players = groupPlayers(bets, done ? cur.result : null);
   const maxDiff = done && players.length ? players[players.length - 1].diff : 0;
-  const sub = cur.closes_at && !done ? (open ? 'Fermeture des paris : ' : 'Paris fermés depuis le ') + fmtDate(cur.closes_at) : '';
+  const sub = [
+    method && 'Méthode : ' + method.label + ' (pile : ' + method.exactPoints + ' pts)',
+    cur.closes_at && !done && (open ? 'Fermeture des paris : ' : 'Paris fermés depuis le ') + fmtDate(cur.closes_at),
+  ].filter(Boolean).join(' · ');
 
   return h('section', { class: 'card plat', style: '--p:' + p.color },
     h('div', { class: 'plat-head' },
@@ -1024,15 +1067,21 @@ function huntSection(cur) {
     top,
     done && h('h3', {}, 'Classement (' + players.length + ')'),
     done && (players.length
-      ? h('div', { class: 'list' }, players.map((pl, i) => playerRow(pl, i + 1, cur.result, maxDiff)))
+      ? h('div', { class: 'list' }, players.map((pl, i) => playerRow(pl, i + 1, cur.result, maxDiff, cur.method)))
       : h('p', { class: 'empty' }, 'Aucun pari sur cette shasse.')),
     !done && h('div', { class: 'hint', style: 'margin-top:18px' }, 'Les paris des autres participants restent cachés jusqu’à la publication du résultat.'),
-    done && players.length > 0 && h('div', { class: 'hint' }, 'Chaque joueur apparaît une seule fois : son pari le plus proche compte. À égalité d’écart, le plus ancien passe devant. Points : nombre pile = 5, 1er = 3, 2e = 2, 3e = 1.'));
+    done && players.length > 0 && h('div', { class: 'hint' }, 'Chaque joueur apparaît une seule fois : son pari le plus proche compte. En cas d’égalité d’écart, les joueurs partagent le même rang et les mêmes points ; les rangs suivants tiennent compte des places occupées. Un pari parfait rapporte ',
+      String(method?.exactPoints || 5), ' points selon la méthode ; les groupes suivants reçoivent 3, 2 et 1 point.'));
 }
 
 function createForm() {
   return h('form', { onsubmit: createHunt },
     h('label', {}, 'Pokémon', h('input', { name: 'title', maxlength: 80, placeholder: 'Dracaufeu', required: true })),
+    h('label', {}, 'Méthode de shasse',
+      h('select', { name: 'method', required: true },
+        h('option', { value: '', disabled: true, selected: true }, 'Choisir une méthode'),
+        HUNT_METHODS.map(method => h('option', { value: method.key },
+          method.label + ' — nombre pile : ' + method.exactPoints + ' pts')))),
     h('label', {}, 'Image ou GIF (option, 2 Mo max)', h('input', { name: 'image', type: 'file', accept: ACCEPT_IMG, onchange: previewImage })),
     h('img', { class: 'poke preview', alt: 'Aperçu', hidden: true }),
     h('label', {}, 'Fermeture auto (option)', h('input', { name: 'closes', type: 'datetime-local' })),
@@ -1052,7 +1101,7 @@ function adminList() {
             const p = platOf(x);
             return h('button', { class: 'hunt-item', style: '--p:' + p.color, onclick: () => openAdminHunt(x.id) },
               h('span', { class: 'dot' }),
-              h('span', { class: 'hi-main' }, h('b', {}, x.title), h('small', {}, p.label)),
+              h('span', { class: 'hi-main' }, h('b', {}, x.title), h('small', {}, p.label + ' · ' + (huntMethod(x.method)?.label || 'Méthode ancienne'))),
               h('span', { class: 'hi-meta' }, (state.counts[x.id] || 0) + ' paris' + (x.result != null ? ' – résultat ' + fmtNum(x.result) : '')),
               h('span', { class: 'badge ' + statusClass(x) }, statusLabel(x)));
           }))
@@ -1074,6 +1123,7 @@ function adminDetail(cur) {
       h('div', { class: 'plat-head' }, h('div', { class: 'hunt-id' }, huntImg(cur), h('h2', {}, cur.title)), h('span', { class: 'badge ' + statusClass(cur) }, statusLabel(cur))),
       h('dl', { class: 'info' },
         info('Console', p.label),
+        info('Méthode', huntMethod(cur.method)?.label || 'Ancienne méthode (barème pile : 5 points)'),
         info('Créée le', fmtDate(cur.created_at)),
         info('Fermeture auto', cur.closes_at ? fmtDate(cur.closes_at) : 'Aucune'),
         info('Résultat', done ? fmtNum(cur.result) + ' rencontres' : 'Pas encore saisi'),
@@ -1105,7 +1155,7 @@ function adminDetail(cur) {
     h('section', { class: 'card' },
       h('h2', {}, (done ? 'Classement' : 'Joueurs') + ' (' + players.length + ')'),
       players.length
-        ? h('div', { class: 'list' }, players.map((pl, i) => playerRow(pl, i + 1, done ? cur.result : null, maxDiff)))
+        ? h('div', { class: 'list' }, players.map((pl, i) => playerRow(pl, i + 1, done ? cur.result : null, maxDiff, cur.method)))
         : h('p', { class: 'empty' }, 'Aucun pari sur cette shasse.')));
 }
 

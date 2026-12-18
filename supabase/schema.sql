@@ -9,6 +9,7 @@ create table public.hunts (
   id          uuid primary key default gen_random_uuid(),
   title       text not null check (char_length(title) between 1 and 80),
   pokemon     text check (char_length(pokemon) <= 40),
+  method      text check (method in ('hordes', 'sos', 'fishing_chain', 'reset_random', 'masuda', 'expeditions', 'friend_safari', 'navidex')),
   platform    text not null check (platform in ('switch', '3ds')),
   status      text not null default 'open' check (status in ('open', 'closed', 'finished')),
   closes_at   timestamptz,
@@ -91,7 +92,8 @@ create table public.hunt_points_archive (
   user_id       uuid,
   twitch_name   text not null,
   twitch_avatar text,
-  points        integer not null check (points between 1 and 5),
+  hunt_method   text,
+  points        integer not null check (points between 1 and 10),
   archived_at   timestamptz not null default now(),
   primary key (hunt_id, player_key)
 );
@@ -119,17 +121,32 @@ begin
   ),
   standings as (
     select *,
-      row_number() over (order by abs(guess - old.result), created_at) as player_rank
+      dense_rank() over (
+        partition by (guess = old.result)
+        order by abs(guess - old.result)
+      ) as player_rank
     from best_bets
   )
   insert into public.hunt_points_archive
-    (hunt_id, player_key, user_id, twitch_name, twitch_avatar, points)
+    (hunt_id, player_key, user_id, twitch_name, twitch_avatar, hunt_method, points)
   select old.id,
     coalesce(user_id::text, 'm:' || manual_player_id::text),
     user_id,
     twitch_name,
     twitch_avatar,
-    case when guess = old.result then 5
+    old.method,
+    case when guess = old.result then
+           case old.method
+             when 'hordes' then 7
+             when 'sos' then 6
+             when 'fishing_chain' then 5
+             when 'reset_random' then 10
+             when 'masuda' then 7
+             when 'expeditions' then 5
+             when 'friend_safari' then 7
+             when 'navidex' then 8
+             else 5
+           end
          when player_rank = 1 then 3
          when player_rank = 2 then 2
          when player_rank = 3 then 1
@@ -157,6 +174,7 @@ create table public.point_history (
   user_id         uuid,
   twitch_name     text not null,
   twitch_avatar   text,
+  hunt_method     text,
   guesses         integer[] not null default '{}',
   winning_result  integer,
   points          integer not null check (points <> 0),
@@ -173,10 +191,10 @@ begin
     if new.status <> 'finished' or new.result is distinct from old.result then
       insert into public.point_history
         (event_key, settlement_id, event_type, hunt_id, hunt_title, platform, user_id,
-         twitch_name, twitch_avatar, guesses, winning_result, points, reason, created_at)
+         twitch_name, twitch_avatar, guesses, winning_result, hunt_method, points, reason, created_at)
       select 'reversal:' || gen_random_uuid()::text, h.settlement_id, 'reversal',
         old.id, old.title, old.platform, h.user_id, h.twitch_name, h.twitch_avatar,
-        h.guesses, old.result, -h.points, 'Résultat annulé ou modifié par le streamer', now()
+        h.guesses, old.result, h.hunt_method, -h.points, 'Résultat annulé ou modifié par le streamer', now()
       from public.point_history h
       where h.event_type = 'hunt' and h.hunt_id = old.id
         and h.settlement_id is not null
@@ -232,17 +250,31 @@ begin
   ),
   standings as (
     select *,
-      row_number() over (order by abs(guess - new.result), created_at) as player_rank
+      dense_rank() over (
+        partition by (guess = new.result)
+        order by abs(guess - new.result)
+      ) as player_rank
     from best_bets
   )
   insert into public.point_history
     (event_key, settlement_id, event_type, hunt_id, hunt_title, platform, user_id, twitch_name,
-     twitch_avatar, guesses, winning_result, points, created_at)
+     twitch_avatar, guesses, winning_result, hunt_method, points, created_at)
   select 'hunt:' || v_settlement_id::text || ':' || coalesce(user_id::text, 'm:' || manual_player_id::text),
     v_settlement_id,
     'hunt', new.id, new.title, new.platform, user_id, twitch_name,
-    twitch_avatar, guesses, new.result,
-    case when guess = new.result then 5
+    twitch_avatar, guesses, new.result, new.method,
+    case when guess = new.result then
+           case new.method
+             when 'hordes' then 7
+             when 'sos' then 6
+             when 'fishing_chain' then 5
+             when 'reset_random' then 10
+             when 'masuda' then 7
+             when 'expeditions' then 5
+             when 'friend_safari' then 7
+             when 'navidex' then 8
+             else 5
+           end
          when player_rank = 1 then 3
          when player_rank = 2 then 2
          when player_rank = 3 then 1
@@ -366,10 +398,11 @@ insert into public.site_content (id, rules, leaderboard, leaderboard_content) va
         "Impose-moi un défi pour une prochaine shasse (dans la limite du raisonnable)."
       ], "listStyle": "ordered"},
       {"title": "Attribution des points", "paragraphs": [], "items": [
-        "Nombre pile = 5 points",
-        "1er = 3 points",
-        "2ème = 2 points",
-        "3ème = 1 point"
+        "Nombre pile = points selon la méthode de shasse.",
+        "1er groupe après les paris parfaits = 3 points",
+        "2ème groupe après les paris parfaits = 2 points",
+        "3ème groupe après les paris parfaits = 1 point",
+        "À écart égal, les joueurs partagent le même rang et les mêmes points ; les rangs suivants tiennent compte des places occupées."
       ], "listStyle": "unordered"},
       {"title": "", "paragraphs": [{"text": "Utilise la commande Ctrl+F puis tape ton pseudo pour te trouver dans la liste !", "highlight": false, "lead": ""}], "items": [], "listStyle": "none"}
     ],
