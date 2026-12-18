@@ -1408,9 +1408,9 @@ function render() {
     if (page === state.page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  if (adminMode) { $app.replaceChildren(adminShell()); return; }
   if (state.page === 'rules') { $app.replaceChildren(rulesPage()); return; }
   if (state.page === 'leaderboard') { $app.replaceChildren(leaderboardPage()); return; }
-  if (adminMode) { $app.replaceChildren(adminShell()); return; }
   if (!configured) {
     $app.replaceChildren(h('div', { class: 'card' },
       h('h2', {}, 'Configuration manquante'),
